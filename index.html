@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>3Dマインスイーパー</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111;
+      color: #eee;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .game-wrapper {
+      background: #1c1c1c;
+      padding: 16px 20px;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+      min-width: 360px;
+    }
+
+    h1 {
+      font-size: 18px;
+      margin: 0 0 8px;
+      text-align: center;
+    }
+
+    .sub {
+      font-size: 12px;
+      color: #aaa;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .layer-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button {
+      cursor: pointer;
+      border-radius: 6px;
+      border: none;
+      padding: 4px 8px;
+      font-size: 12px;
+      background: #333;
+      color: #eee;
+      transition: transform 0.05s ease, box-shadow 0.1s ease, background 0.1s ease;
+    }
+
+    button:hover {
+      background: #444;
+      box-shadow: 0 0 0 1px #555;
+    }
+
+    button:active {
+      transform: translateY(1px);
+      box-shadow: none;
+    }
+
+    .grid {
+      display: grid;
+      gap: 2px;
+      margin-top: 8px;
+      background: #111;
+      padding: 6px;
+      border-radius: 10px;
+    }
+
+    .cell {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      border: none;
+      background: #222;
+      color: #eee;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 16px;
+      cursor: pointer;
+      box-shadow: 0 2px 0 rgba(0,0,0,0.5);
+      user-select: none;
+    }
+
+    .cell.revealed {
+      background: #333;
+      cursor: default;
+      box-shadow: none;
+    }
+
+    .cell.mine.revealed {
+      background: #922;
+      color: #fff;
+    }
+
+    .cell.flagged {
+      background: #223;
+      color: #ffcc33;
+    }
+
+    .cell.revealed.num-1 { color: #99d5ff; }
+    .cell.revealed.num-2 { color: #9eff9e; }
+    .cell.revealed.num-3 { color: #ffb08a; }
+    .cell.revealed.num-4 { color: #d6a3ff; }
+    .cell.revealed.num-5 { color: #ff8ab3; }
+    .cell.revealed.num-6 { color: #8affff; }
+    .cell.revealed.num-7 { color: #ffd966; }
+    .cell.revealed.num-8 { color: #ffffff; }
+
+    .status {
+      margin-top: 10px;
+      min-height: 20px;
+      font-size: 13px;
+    }
+
+    .status.win {
+      color: #8dff8d;
+    }
+
+    .status.lose {
+      color: #ff8d8d;
+    }
+
+    .bottom-bar {
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #aaa;
+    }
+
+    .info-badge {
+      background: #222;
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="game-wrapper">
+    <h1>3D マインスイーパー</h1>
+    <div class="sub">左クリック: 開く / 右クリック: フラグ</div>
+
+    <div class="top-bar">
+      <div class="layer-controls">
+        <button id="prevLayer">&lt;</button>
+        <div id="layerLabel"></div>
+        <button id="nextLayer">&gt;</button>
+      </div>
+      <div>
+        残りフラグ: <span id="flagsLeft"></span>
+      </div>
+    </div>
+
+    <div id="grid" class="grid"></div>
+
+    <div id="status" class="status"></div>
+
+    <div class="bottom-bar">
+      <span class="info-badge" id="sizeInfo"></span>
+      <button id="restartBtn">リスタート</button>
+    </div>
+  </div>
+
+  <script>
+    // ===== 設定 =====
+    const SIZE = 5;          // 一辺の長さ (SIZE x SIZE x SIZE)
+    const MINE_COUNT = 18;   // 地雷の数
+
+    // ===== ゲーム状態 =====
+    let board = [];
+    let currentLayer = 0;
+    let gameOver = false;
+    let revealedCount = 0;
+    let flagsUsed = 0;
+
+    const gridElement = document.getElementById('grid');
+    const layerLabel = document.getElementById('layerLabel');
+    const flagsLeftSpan = document.getElementById('flagsLeft');
+    const statusDiv = document.getElementById('status');
+    const sizeInfo = document.getElementById('sizeInfo');
+
+    document.getElementById('prevLayer').addEventListener('click', () => {
+      if (currentLayer > 0) {
+        currentLayer--;
+        renderBoard();
+      }
+    });
+
+    document.getElementById('nextLayer').addEventListener('click', () => {
+      if (currentLayer < SIZE - 1) {
+        currentLayer++;
+        renderBoard();
+      }
+    });
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+      initGame();
+    });
+
+    function createEmptyBoard() {
+      const b = [];
+      for (let z = 0; z < SIZE; z++) {
+        const layer = [];
+        for (let y = 0; y < SIZE; y++) {
+          const row = [];
+          for (let x = 0; x < SIZE; x++) {
+            row.push({
+              x, y, z,
+              hasMine: false,
+              revealed: false,
+              flagged: false,
+              adjacent: 0
+            });
+          }
+          layer.push(row);
+        }
+        b.push(layer);
+      }
+      return b;
+    }
+
+    function placeMines() {
+      let placed = 0;
+      const totalCells = SIZE * SIZE * SIZE;
+
+      while (placed < MINE_COUNT) {
+        const index = Math.floor(Math.random() * totalCells);
+        const z = Math.floor(index / (SIZE * SIZE));
+        const rem = index % (SIZE * SIZE);
+        const y = Math.floor(rem / SIZE);
+        const x = rem % SIZE;
+
+        const cell = board[z][y][x];
+        if (!cell.hasMine) {
+          cell.hasMine = true;
+          placed++;
+        }
+      }
+    }
+
+    function inBounds(x, y, z) {
+      return x >= 0 && x < SIZE && y >= 0 && y < SIZE && z >= 0 && z < SIZE;
+    }
+
+    function countAdjacentMines(x, y, z) {
+      let count = 0;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0 && dz === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            const nz = z + dz;
+            if (inBounds(nx, ny, nz) && board[nz][ny][nx].hasMine) {
+              count++;
+            }
+          }
+        }
+      }
+      return count;
+    }
+
+    function computeAdjacents() {
+      for (let z = 0; z < SIZE; z++) {
+        for (let y = 0; y < SIZE; y++) {
+          for (let x = 0; x < SIZE; x++) {
+            const cell = board[z][y][x];
+            if (!cell.hasMine) {
+              cell.adjacent = countAdjacentMines(x, y, z);
+            }
+          }
+        }
+      }
+    }
+
+    function revealAllMines() {
+      for (let z = 0; z < SIZE; z++) {
+        for (let y = 0; y < SIZE; y++) {
+          for (let x = 0; x < SIZE; x++) {
+            const cell = board[z][y][x];
+            if (cell.hasMine) {
+              cell.revealed = true;
+            }
+          }
+        }
+      }
+    }
+
+    function revealCell(x, y, z) {
+      if (!inBounds(x, y, z)) return;
+      const cell = board[z][y][x];
+      if (cell.revealed || cell.flagged) return;
+      if (gameOver) return;
+
+      cell.revealed = true;
+      revealedCount++;
+
+      if (cell.hasMine) {
+        gameOver = true;
+        revealAllMines();
+        setStatus("地雷踏みました…。ゲームオーバー", true);
+        renderBoard();
+        return;
+      }
+
+      if (cell.adjacent === 0) {
+        // 3D 版のゼロ連鎖
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0 && dz === 0) continue;
+              const nx = x + dx;
+              const ny = y + dy;
+              const nz = z + dz;
+              if (inBounds(nx, ny, nz)) {
+                const neighbor = board[nz][ny][nx];
+                if (!neighbor.revealed && !neighbor.hasMine) {
+                  revealCell(nx, ny, nz);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function toggleFlag(x, y, z) {
+      if (!inBounds(x, y, z)) return;
+      const cell = board[z][y][x];
+      if (cell.revealed || gameOver) return;
+
+      if (cell.flagged) {
+        cell.flagged = false;
+        flagsUsed--;
+      } else {
+        if (flagsUsed >= MINE_COUNT) return; // フラグ打ちすぎ防止
+        cell.flagged = true;
+        flagsUsed++;
+      }
+      updateFlagDisplay();
+    }
+
+    function checkWin() {
+      const totalCells = SIZE * SIZE * SIZE;
+      const safeCells = totalCells - MINE_COUNT;
+      if (revealedCount >= safeCells && !gameOver) {
+        gameOver = true;
+        setStatus("クリア！お疲れさまです。", false, true);
+        return true;
+      }
+      return false;
+    }
+
+    function setStatus(text, lose = false, win = false) {
+      statusDiv.textContent = text;
+      statusDiv.classList.remove('win', 'lose');
+      if (lose) statusDiv.classList.add('lose');
+      if (win) statusDiv.classList.add('win');
+    }
+
+    function updateLayerLabel() {
+      layerLabel.textContent = `層: ${currentLayer + 1} / ${SIZE} (z = ${currentLayer})`;
+    }
+
+    function updateFlagDisplay() {
+      flagsLeftSpan.textContent = (MINE_COUNT - flagsUsed).toString();
+    }
+
+    function renderBoard() {
+      gridElement.innerHTML = "";
+      gridElement.style.gridTemplateColumns = `repeat(${SIZE}, 32px)`;
+      updateLayerLabel();
+
+      const layer = board[currentLayer];
+      for (let y = 0; y < SIZE; y++) {
+        for (let x = 0; x < SIZE; x++) {
+          const cell = layer[y][x];
+          const btn = document.createElement('button');
+          btn.classList.add('cell');
+          btn.dataset.x = x;
+          btn.dataset.y = y;
+          btn.dataset.z = currentLayer;
+
+          if (cell.revealed) {
+            btn.classList.add('revealed');
+            if (cell.hasMine) {
+              btn.classList.add('mine');
+              btn.textContent = "💣";
+            } else if (cell.adjacent > 0) {
+              btn.textContent = cell.adjacent;
+              btn.classList.add(`num-${cell.adjacent}`);
+            } else {
+              btn.textContent = "";
+            }
+          } else {
+            if (cell.flagged) {
+              btn.classList.add('flagged');
+              btn.textContent = "🚩";
+            } else {
+              btn.textContent = "";
+            }
+          }
+
+          // 左クリック
+          btn.addEventListener('click', (e) => {
+            const cx = parseInt(e.currentTarget.dataset.x, 10);
+            const cy = parseInt(e.currentTarget.dataset.y, 10);
+            const cz = parseInt(e.currentTarget.dataset.z, 10);
+            if (gameOver) return;
+
+            revealCell(cx, cy, cz);
+            checkWin();
+            renderBoard();
+          });
+
+          // 右クリック（フラグ）
+          btn.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const cx = parseInt(e.currentTarget.dataset.x, 10);
+            const cy = parseInt(e.currentTarget.dataset.y, 10);
+            const cz = parseInt(e.currentTarget.dataset.z, 10);
+            toggleFlag(cx, cy, cz);
+            renderBoard();
+          });
+
+          gridElement.appendChild(btn);
+        }
+      }
+    }
+
+    function initGame() {
+      board = createEmptyBoard();
+      placeMines();
+      computeAdjacents();
+      currentLayer = 0;
+      gameOver = false;
+      revealedCount = 0;
+      flagsUsed = 0;
+      updateFlagDisplay();
+      sizeInfo.textContent = `サイズ: ${SIZE}×${SIZE}×${SIZE} / 地雷: ${MINE_COUNT}`;
+      setStatus("3D 空間を層ごとにスキャンしてください。");
+      renderBoard();
+    }
+
+    // 初期化
+    initGame();
+  </script>
+</body>
+</html>
